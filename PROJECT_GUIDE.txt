@@ -1,0 +1,272 @@
+================================================================================
+         LLM TRAINING DATA CLEANER — PROJECT GUIDE FOR BEGINNERS
+================================================================================
+
+Welcome! This guide explains every concept used in this project in plain
+language. Whether you're new to programming or data engineering, this
+guide will help you understand what's happening and why.
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+
+  1. What Is "Data Cleaning" and Why Does It Matter?
+  2. How Duplicate Detection Works (Hashing)
+  3. How Regex Validation Works
+  4. Step-by-Step Parsing Logic
+  5. Project Architecture Diagram
+  6. Glossary of Key Terms
+
+================================================================================
+1. WHAT IS "DATA CLEANING" AND WHY DOES IT MATTER?
+================================================================================
+
+  What is it?
+  -----------
+  Data cleaning (also called "data wrangling" or "data preprocessing") is the
+  process of fixing or removing incorrect, corrupted, duplicate, or incomplete
+  data from a dataset.
+
+  Think of it like proofreading a book before publishing — you fix typos,
+  remove duplicate paragraphs, and make sure every sentence makes sense.
+
+  Why is it vital for LLM training?
+  ----------------------------------
+  Large Language Models (LLMs) like GPT, Claude, and Gemini learn from data.
+  If the training data is messy, the model learns bad patterns:
+
+    ❌ Duplicates → The model over-fits to repeated examples
+    ❌ Missing fields → The model can't learn the full pattern
+    ❌ Malformed data → Training crashes or produces garbage
+    ❌ Invalid formats → The model learns wrong patterns
+
+  Rule of thumb: GARBAGE IN = GARBAGE OUT.
+
+  Clean data leads to better, more reliable AI models.
+
+================================================================================
+2. HOW DUPLICATE DETECTION WORKS (HASHING)
+================================================================================
+
+  The Problem:
+  ------------
+  Imagine you have 10,000 training examples. Some are exact copies with
+  different metadata (author, date, etc.). Checking every pair would take
+  10,000 × 10,000 = 100,000,000 comparisons. That's too slow!
+
+  The Solution: SHA-256 Hashing
+  -----------------------------
+  Instead of comparing records directly, we use a "hash function" — a
+  mathematical formula that converts any text into a fixed-length code.
+
+  Example:
+    Input:  "What is AI?" + "AI is artificial intelligence."
+    Hash:   "a3f2c1b8e9d4f7a2..."  (64 characters, always)
+
+  Key properties:
+    ✓ Deterministic — same input ALWAYS gives same hash
+    ✓ Fast — O(n) time, no matter how many records
+    ✓ Unique — different inputs give different hashes (practically)
+
+  How we use it:
+    1. For each record, take the "instruction" + "output" fields
+    2. Normalize them (lowercase, trim whitespace)
+    3. Compute the SHA-256 hash
+    4. If we've seen that hash before → it's a duplicate → skip it
+    5. If it's new → keep it and remember the hash
+
+  This reduces 100,000,000 comparisons to just 10,000 hash lookups!
+
+  Code location: src/deduplicator.py
+
+================================================================================
+3. HOW REGEX VALIDATION WORKS
+================================================================================
+
+  What is Regex?
+  --------------
+  Regex (Regular Expressions) is a pattern-matching language. Think of it
+  as a "template" that describes what valid text looks like.
+
+  EMAIL VALIDATION
+  ----------------
+  Pattern: ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$
+
+  Breaking it down:
+    ^                    → Start of string
+    [a-zA-Z0-9._%+-]+   → One or more letters, numbers, dots, etc. (username)
+    @                    → The literal @ symbol
+    [a-zA-Z0-9.-]+       → One or more letters, numbers, dots (domain name)
+    \.                   → A literal dot
+    [a-zA-Z]{2,}         → Two or more letters (top-level domain: com, org)
+    $                    → End of string
+
+  Examples:
+    ✓ alice@example.com       → Valid
+    ✗ not-a-valid-email       → No @ symbol
+    ✗ user@                   → No domain
+
+  DATE VALIDATION
+  ---------------
+  Pattern: ^\d{4}-\d{2}-\d{2}$
+
+  Breaking it down:
+    ^         → Start of string
+    \d{4}     → Exactly 4 digits (year)
+    -         → Literal hyphen
+    \d{2}     → Exactly 2 digits (month)
+    -         → Literal hyphen
+    \d{2}     → Exactly 2 digits (day)
+    $         → End of string
+
+  Plus: We also check that the date actually exists (no "2024-13-45").
+
+  Examples:
+    ✓ 2024-03-15              → Valid
+    ✗ 15/03/2024              → Wrong format (DD/MM/YYYY)
+    ✗ 2024-13-45              → Impossible date
+
+  PHONE VALIDATION
+  ----------------
+  Pattern: ^(\+?\d{1,3}[\s-]?)?(\(?\d{2,4}\)?[\s-]?)?\d{3,4}[\s-]?\d{3,4}$
+
+  This is more flexible to handle international formats:
+    ✓ +1-555-123-4567
+    ✓ (555) 123-4567
+    ✓ 5551234567
+    ✗ abc-def-ghij            → Letters, not digits
+
+  Code location: src/validator.py
+
+================================================================================
+4. STEP-BY-STEP PARSING LOGIC
+================================================================================
+
+  The parser handles messy LLM output using a "try everything" approach:
+
+  STEP 1: Read the file
+  ─────────────────────
+    Open the file, read all contents as a string.
+    If the file is empty or doesn't exist → return empty list.
+
+  STEP 2: Try JSON Array
+  ──────────────────────
+    Does the content start with "["?
+    Try: json.loads(content)
+    If it works → return the parsed array of records.
+
+  STEP 3: Try JSONL (one object per line)
+  ───────────────────────────────────────
+    Split content by newlines.
+    Try parsing each line as a JSON object.
+    If at least some lines parse → return those records.
+
+  STEP 4: Extract JSON from text
+  ──────────────────────────────
+    Use brace-matching to find {...} blocks in freeform text.
+    Try parsing each block as JSON.
+    This handles messy outputs like:
+      "Here's the training data: {"instruction": "...", ...} done."
+
+  STEP 5: Malformed JSON Repair
+  ─────────────────────────────
+    If a JSON block fails to parse, try common fixes:
+      • Remove trailing commas:    {"a": 1,}  →  {"a": 1}
+      • Fix single quotes:        {'a': 'b'} →  {"a": "b"}
+      • Quote bare keys:          {key: "v"} →  {"key": "v"}
+      • Remove comments:          // comment  →  (removed)
+
+  Code location: src/parser.py
+
+================================================================================
+5. PROJECT ARCHITECTURE DIAGRAM
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │                         main.py (CLI)                          │
+  │                    Parses arguments, runs pipeline              │
+  └──────────────────────────┬──────────────────────────────────────┘
+                             │
+                             ▼
+  ┌─────────────────────────────────────────────────────────────────┐
+  │                    pipeline.py (Orchestrator)                   │
+  │              Coordinates all steps in sequence                  │
+  └──┬──────────┬──────────┬──────────┬──────────┬─────────────────┘
+     │          │          │          │          │
+     ▼          ▼          ▼          ▼          ▼
+  ┌──────┐ ┌────────┐ ┌─────────┐ ┌──────┐ ┌────────┐
+  │PARSE │ │ CLEAN  │ │VALIDATE │ │DEDUP │ │EXPORT  │
+  │      │ │        │ │         │ │      │ │        │
+  │parser│ │cleaner │ │validator│ │dedup-│ │pipeline│
+  │.py   │ │.py     │ │.py      │ │licat-│ │.py     │
+  │      │ │        │ │         │ │or.py │ │        │
+  └──┬───┘ └──┬─────┘ └──┬──────┘ └──┬───┘ └──┬─────┘
+     │        │          │           │        │
+     ▼        ▼          ▼           ▼        ▼
+  ┌──────────────────────────────────────────────────┐
+  │                   OUTPUT FILES                    │
+  │  clean_data.csv  │  clean_data.json              │
+  │  validation_report.txt  │  error_log.txt         │
+  └──────────────────────────────────────────────────┘
+
+  Data flow:
+    raw_data/ → PARSE → CLEAN → VALIDATE → DEDUP → EXPORT → output/
+
+================================================================================
+6. GLOSSARY OF KEY TERMS
+================================================================================
+
+  CSV (Comma-Separated Values)
+    A simple file format where each line is a row and values are
+    separated by commas. Easy to open in Excel or Google Sheets.
+
+  Deduplication
+    The process of finding and removing duplicate entries from a dataset.
+
+  Hash / Hashing
+    Converting data into a fixed-length "fingerprint" (hash value).
+    Same input always produces the same hash. Used for fast comparisons.
+
+  JSON (JavaScript Object Notation)
+    A lightweight data format using key-value pairs: {"name": "Alice"}.
+    The standard format for structured data exchange.
+
+  JSON Schema
+    A formal description of what valid JSON data should look like.
+    Like a blueprint that says "this field must be a string" etc.
+
+  JSONL (JSON Lines)
+    A format where each line of a file is a separate JSON object.
+    Useful for streaming large datasets.
+
+  LLM (Large Language Model)
+    An AI model trained on massive text data (GPT, Claude, Gemini, etc.).
+
+  PEP 8
+    The official Python style guide. Rules for formatting code
+    (indentation, naming, spacing) to keep it readable.
+
+  Regex (Regular Expression)
+    A pattern-matching language for text. Used to validate formats
+    like emails, dates, and phone numbers.
+
+  SHA-256
+    A specific hash algorithm that produces a 256-bit (64-character)
+    hexadecimal hash. Very secure and collision-resistant.
+
+  Training Data
+    The examples an LLM learns from. Each example typically has an
+    instruction (prompt) and an expected output (response).
+
+  Type Hints
+    Python syntax that annotates what type a variable should be:
+    def greet(name: str) -> str:
+    Helps with code readability and catching bugs.
+
+  Validation
+    Checking whether data meets expected rules and formats.
+    "Is this email valid?" "Is this date real?"
+
+================================================================================
+  End of Guide — Happy Cleaning! 🧹
+================================================================================

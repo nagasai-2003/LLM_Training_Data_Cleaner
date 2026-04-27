@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LLM Training Data Record",
+  "description": "Schema for a single cleaned LLM training data record.",
+  "type": "object",
+  "required": ["instruction", "output"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the training record."
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 5,
+      "description": "The instruction or prompt for the LLM."
+    },
+    "input": {
+      "type": "string",
+      "description": "Optional context or input data for the instruction."
+    },
+    "output": {
+      "type": "string",
+      "minLength": 5,
+      "description": "The expected LLM response or completion."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "qa",
+        "summarization",
+        "translation",
+        "code",
+        "chat",
+        "reasoning",
+        "creative_writing",
+        "classification",
+        "extraction",
+        "other"
+      ],
+      "description": "The task category this training example belongs to."
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "author_email": {
+          "type": "string",
+          "description": "Email address of the data author."
+        },
+        "created_date": {
+          "type": "string",
+          "description": "Date the record was created (YYYY-MM-DD)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number."
+        },
+        "source": {
+          "type": "string",
+          "description": "Origin source of the training data."
+        },
+        "quality_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Quality score between 0 and 1."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
